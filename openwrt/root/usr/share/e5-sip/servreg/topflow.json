@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "compatible": "zte,mu5252",
+  "evidence": "MU5252 Linux 6.12.118 SERVREG_LOC read-only responses on 2026-12-16; native profile is rechecked whenever the kernel locator appears",
+  "maps": {
+    "tms/servreg": [
+      {
+        "name": "mdm/modem/root_pd",
+        "instance": 165,
+        "valid": 0,
+        "data": 0
+      },
+      {
+        "name": "mdm/modem/oem_pd",
+        "instance": 165,
+        "valid": 0,
+        "data": 0
+      }
+    ],
+    "gps/gps_service": [
+      {
+        "name": "mdm/modem/root_pd",
+        "instance": 165,
+        "valid": 0,
+        "data": 0
+      }
+    ],
+    "oempd/srv1": [
+      {
+        "name": "mdm/modem/oem_pd",
+        "instance": 165,
+        "valid": 0,
+        "data": 0
+      }
+    ]
+  }
+}

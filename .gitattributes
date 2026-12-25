@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.lmo binary
+*.png binary
+native/mu300-audio/vendor/** -text -whitespace

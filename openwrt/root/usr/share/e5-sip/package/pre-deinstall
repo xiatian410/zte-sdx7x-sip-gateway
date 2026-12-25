@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+[ "${IPKG_NO_SCRIPT:-}" = 1 ] && exit 0
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+nv_result=$(printf '{}\n' | /usr/bin/ucode /usr/share/e5-sip/nv/control.uc uninstall)
+[ "$(printf '%s' "$nv_result" | jsonfilter -e '@.ok')" = true ] || { printf 'NV restore needs confirmation; original item journal is retained: %s\n' "$nv_result" >&2; exit 1; }
+/etc/init.d/e5-sip-gateway stop || true
+/etc/init.d/e5-sip-gateway disable || true
+/etc/init.d/sdx7x-servreg stop
+/etc/init.d/sdx7x-servreg restore_native
+/etc/init.d/sdx7x-servreg disable || true

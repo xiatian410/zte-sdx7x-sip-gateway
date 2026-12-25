@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+[ "${IPKG_NO_SCRIPT:-}" = 1 ] && exit 0
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+/usr/sbin/e5-sip-gateway init
+/bin/sh /etc/uci-defaults/95-e5-sip-i18n
+nv_result=$(printf '{}\n' | /usr/bin/ucode /usr/share/e5-sip/nv/control.uc install)
+[ "$(printf '%s' "$nv_result" | jsonfilter -e '@.ok')" = true ] || { printf '%s\n' "$nv_result" >&2; exit 1; }
+rm -f /tmp/luci-indexcache*
+/etc/init.d/sdx7x-agm enable
+/etc/init.d/sdx7x-servreg disable
+/etc/init.d/sdx7x-servreg enable
+/etc/init.d/e5-sip-gateway enable
+state=$(printf '{}\n' | /usr/sbin/e5-sip-gateway rpc call status 2>/dev/null || echo '{}')
+active=$(printf '%s' "$state" | jsonfilter -e '@.bridge.active' 2>/dev/null || true)
+call=$(printf '%s' "$state" | jsonfilter -e '@.calls[0].id' 2>/dev/null || true)
+if [ "$active" = true ] || [ -n "$call" ]; then
+    echo 'SIP files updated; an active call is using the previous process. Restart the SIP service after the call.' >&2
+else
+    relay_pid=$(ubus call service list '{"name":"sdx7x-servreg"}' | jsonfilter -e '@["sdx7x-servreg"].instances.relay.pid' || true)
+    # Live service startup may race QRTR announcements on a running system;
+    # a hiccup here must not fail the package install. Boot retries all three.
+    if [ -n "$relay_pid" ] && [ "$(sha256sum "/proc/$relay_pid/exe" | cut -d' ' -f1)" != "$(sha256sum /usr/libexec/sdx7x-qrtr-relay | cut -d' ' -f1)" ]; then
+        /etc/init.d/sdx7x-servreg stop || echo 'warn: sdx7x-servreg stop incomplete' >&2
+        /etc/init.d/sdx7x-servreg start || echo 'warn: sdx7x-servreg start incomplete; boot will retry' >&2
+    else
+        /etc/init.d/sdx7x-servreg restart || echo 'warn: sdx7x-servreg restart incomplete; boot will retry' >&2
+    fi
+    /etc/init.d/sdx7x-agm start || echo 'warn: sdx7x-agm start incomplete; boot will retry' >&2
+    /etc/init.d/e5-sip-gateway restart || echo 'warn: e5-sip-gateway restart incomplete; boot will retry' >&2
+fi
+/etc/init.d/rpcd reload || /etc/init.d/rpcd restart || true

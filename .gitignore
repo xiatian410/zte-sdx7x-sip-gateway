@@ -1,0 +1,6 @@
+/out/
+__pycache__/
+/config.local.json
+*.test
+
+/release/

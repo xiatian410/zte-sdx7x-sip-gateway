@@ -1,0 +1,65 @@
+#!/bin/sh /etc/rc.common
+# TopFlow AP audio registry; preserve native control/data owners.
+START=40
+STOP=16
+USE_PROCD=1
+
+start_service() {
+    mkdir -p /run/e5-sip
+    chmod 700 /run/e5-sip
+    for f in servreg.commands servreg.events; do
+        [ -p "/run/e5-sip/$f" ] || mkfifo -m 600 "/run/e5-sip/$f" || return 1
+    done
+    procd_open_instance relay
+    procd_set_param command /usr/libexec/sdx7x-qrtr-relay --fifo /run/e5-sip
+    procd_set_param respawn 3600 2 5
+    procd_set_param stderr 1
+    procd_close_instance
+    procd_open_instance policy
+    procd_set_param command /usr/bin/ucode /usr/share/e5-sip/servreg/service.uc
+    procd_set_param respawn 3600 1 5
+    procd_set_param stderr 1
+    procd_set_param term_timeout 8
+    procd_close_instance
+}
+
+reload_service() {
+    procd_send_signal sdx7x-servreg policy 10
+}
+
+restart() {
+    local status relay policy
+    status=$(ubus call service list '{"name":"sdx7x-servreg"}')
+    relay=$(printf '%s' "$status" | jsonfilter -e '@["sdx7x-servreg"].instances.relay.running')
+    policy=$(printf '%s' "$status" | jsonfilter -e '@["sdx7x-servreg"].instances.policy.running')
+    if [ "$relay" = true ] && [ "$policy" = true ]; then
+        reload_service
+        return 0
+    fi
+    # Half-registered state (e.g. policy exited at its live-startup deadline):
+    # hot reload would only signal a dead instance. Fresh start may not be
+    # registered yet, so the delete in stop is expected to miss.
+    stop >/dev/null 2>&1 || true
+    start
+}
+
+EXTRA_COMMANDS="restore_native"
+EXTRA_HELP="        restore_native  Return mapper ownership after an explicit rollback/uninstall"
+
+restore_native() {
+    local running
+    running=$(ubus call service list '{"name":"sdx7x-servreg"}' | jsonfilter -e '@["sdx7x-servreg"].instances.relay.running')
+    [ "$running" = true ] && { echo "Stop sdx7x-servreg before restoring native ownership" >&2; return 1; }
+    [ -f /run/e5-sip/servreg-maps.json ] || return 0
+    local d=/sys/bus/auxiliary/drivers/qcom_pd_mapper.qcom-pdm-mapper
+    [ -e "$d/qcom_common.pd-mapper.0" ] || printf '%s' qcom_common.pd-mapper.0 > "$d/bind"
+}
+
+# rcS must not start tf-modem until both QRTR advertisements are confirmed.
+# This is an ordering barrier, not a health check: on a live install/restart
+# the announcements may already have passed, so a timeout only warns and never
+# fails start or package scripts. The next boot confirms them again.
+service_started() {
+    ubus -t 12 wait_for sdx7x.servreg || \
+        echo "sdx7x-servreg: sdx7x.servreg not advertised within 12s (live start may have missed QRTR announcements; boot retries)" >&2
+}
